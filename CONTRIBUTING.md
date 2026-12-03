@@ -125,6 +125,12 @@ Bootstrap a fresh development database (creates all tables from the models):
 flask --app wsgi init-db
 ```
 
+Verify that a clean SQLite database initializes and `/health` responds with `200`:
+
+```bash
+python scripts/verify_setup.py
+```
+
 Schema changes are managed with **Flask-Migrate** (Alembic). Never hand-edit
 the database; generate a migration and commit it with your change:
 
