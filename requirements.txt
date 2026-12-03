@@ -11,7 +11,7 @@ psycopg2-binary==2.9.10
 # Authentication
 Flask-Login==0.6.3
 Flask-WTF==1.2.2
-WTForms==3.2.1
+WTForms==3.3.2
 email-validator==2.2.0
 
 # Utilities
