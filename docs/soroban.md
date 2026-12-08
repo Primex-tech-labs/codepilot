@@ -218,6 +218,68 @@ For offline tests and local development, use the deterministic in-process mock
 Stellar network (`app/services/stellar_mock.py`; served via the session-scoped
 `mock_stellar` pytest fixture) instead of a live node.
 
+## Troubleshooting
+
+All read-only Stellar RPC calls map failures to the typed error taxonomy in
+`app/services/soroban_rpc.py` (`SorobanRpcError` subclasses:
+`SorobanRpcUnavailableError`, `SorobanRpcResponseError`, and
+`SorobanRpcInvalidParamsError`, plus `StellarXdrError` from
+`app/services/stellar_xdr.py` / `app/services/stellar_xdr_decode.py`).
+
+### 1. Request timeout (`STELLAR_REQUEST_TIMEOUT`)
+
+- **Likely cause:** The configured Stellar RPC node is slow, unreachable, or
+  dropped the TCP connection before responding within the per-request budget
+  controlled by `STELLAR_REQUEST_TIMEOUT`.
+- **Error to look for:** `SorobanRpcUnavailableError` with message
+  `Soroban RPC request failed: ... Read timed out.` (or `ConnectTimeoutError`).
+- **Fix / next step:** Verify `STELLAR_RPC_URL` reachability with
+  `flask stellar status`, increase `STELLAR_REQUEST_TIMEOUT` in `.env` if the
+  upstream node is legitimately slower, or switch to another allowed RPC preset
+  (or the offline `mock_stellar` fixture during local development).
+
+### 2. HTTP 429 rate limiting
+
+- **Likely cause:** Public Stellar RPC endpoints enforce per-IP request quotas
+  and reject bursts of `getLedgerEntries`, `getEvents`, or `getTransactions`
+  calls.
+- **Error to look for:** `SorobanRpcUnavailableError` or
+  `SorobanRpcResponseError` surfaced from HTTP `429 Too Many Requests` (for
+  example, `Soroban RPC returned HTTP 429`).
+- **Fix / next step:** Back off and retry with fewer keys per call (stay within
+  `STELLAR_RPC_MAX_KEYS`), avoid tight polling loops against public testnet or
+  mainnet endpoints, or configure a dedicated RPC provider URL on the
+  configured allow-list (`STELLAR_ALLOWED_HOSTS`).
+
+### 3. "Ledger entry not found" / not-yet-indexed entries
+
+- **Likely cause:** The requested contract data key, account, or transaction
+  either does not exist on the selected network (e.g., querying a testnet
+  contract ID against mainnet), has expired/been archived past the node's
+  ledger retention window, or was just submitted and has not yet been indexed.
+- **Error to look for:** Empty `entries: []` from `getLedgerEntries`,
+  `status: "NOT_FOUND"` from `getTransaction`, or `SorobanRpcResponseError`
+  with an out-of-range ledger / entry-not-found message.
+- **Fix / next step:** Confirm the active network matches the contract/account
+  origin (`testnet` vs `mainnet` via the network switcher or `STELLAR_NETWORK`),
+  check `getHealth` for `oldestLedger` / `latestLedger` retention bounds, and
+  wait one ledger close (~5 seconds) before retrying newly created entries.
+
+### 4. Malformed or unsupported XDR
+
+- **Likely cause:** Passing an invalid base64 ledger key, a truncated XDR
+  payload (e.g., when `clip_xdr=True` clipped a payload longer than
+  `MAX_XDR_CHARS`), or an XDR union discriminant outside the supported
+  `stellar-xdr` v22 subset.
+- **Error to look for:** `SorobanRpcInvalidParamsError` (e.g.,
+  `xdr_format must be "base64" or "json".` or invalid ledger key validation) or
+  `StellarXdrError` from `app/services/stellar_xdr.py` /
+  `app/services/stellar_xdr_decode.py`.
+- **Fix / next step:** Pass `clip_xdr=False` when retrieving base64 XDR meant
+  for `app/services/stellar_xdr_decode.py`, validate contract/account strkeys
+  before encoding keys, and check `docs/soroban.md#version-assumptions` and
+  `tests/test_stellar_xdr_decode.py` for supported XDR discriminants.
+
 ## Contributing
 
 - Run the suite:
