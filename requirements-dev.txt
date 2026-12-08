@@ -6,4 +6,4 @@ pytest-cov==6.2.1
 
 # Code quality
 ruff==0.17.6
-black==26.5.1
+black==26.10.1
