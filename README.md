@@ -633,3 +633,20 @@ Phases are built incrementally and tracked as GitHub issues and milestones.
 ## License
 
 [MIT](./LICENSE)
+
+## Stellar / Soroban Scope: Supported vs. Not Supported
+
+CodePilot's Stellar/Soroban integration is **strictly read-only**.
+
+### Supported (read-only)
+
+- Network presets and safe endpoint allow-list validation (`testnet`, `mainnet`, custom allow-listed hosts).
+- Read-only Horizon and Stellar RPC queries (`getHealth`, `getVersionInfo`, `getLatestLedger`, `getNetwork`, `getLedgerEntries`, `getLedgers`, `getTransaction`, `getTransactions`, `getEvents`, `getFeeStats`).
+- Offline `strkey` / `LedgerKey` encoding, bounded XDR decoding, heuristic Soroban project detection, and read-only Stellar-aware AI code review.
+
+### Not supported (explicit non-goals)
+
+- **No transaction signing** and no private-key / seed-phrase handling.
+- **No transaction submission or simulation** (`sendTransaction` and `simulateTransaction` are intentionally unimplemented).
+- **No wallet or custody** features (no key storage, balance transfers, or account funding).
+- **No account or contract-data dashboard UI** for mutating or managing on-chain state (read-only contract-data browsing UI is tracked separately in #185).
