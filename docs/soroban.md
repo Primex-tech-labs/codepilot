@@ -208,6 +208,39 @@ be stored.
   reported explicitly as undecodable; the project never guesses at decoded
   values and never dumps raw wasm bytes.
 
+## Troubleshooting
+
+All read-only RPC failures raise typed exceptions from
+`app/services/soroban_rpc.py` (`SorobanRpcError` subclasses:
+`SorobanRpcUnavailableError`, `SorobanRpcResponseError`, and
+`SorobanRpcInvalidParamsError`), while XDR decoding failures in
+`app/services/stellar_xdr_decode.py` return `decoded: false` with an explicit
+error reason rather than guessing.
+
+### 1. Request timeout (`STELLAR_REQUEST_TIMEOUT`)
+
+- **Error to look for:** `SorobanRpcUnavailableError("Soroban RPC request failed: …")` (wrapping a `requests.Timeout` / `requests.RequestException`).
+- **Likely cause:** The configured RPC node is slow or unreachable, or `STELLAR_REQUEST_TIMEOUT` (default `DEFAULT_TIMEOUT` in `app/services/stellar.py`) is shorter than the endpoint's response time.
+- **Fix / next step:** Increase `STELLAR_REQUEST_TIMEOUT` in your environment/app config (or pass `timeout=` to `SorobanRpcClient`), confirm `STELLAR_NETWORK` / `STELLAR_RPC_URL` is reachable, and use the `mock_stellar` fixture (`app/services/stellar_mock.py`) for offline tests.
+
+### 2. HTTP 429 rate limiting
+
+- **Error to look for:** `SorobanRpcUnavailableError("Soroban RPC returned HTTP 429")` (or `SorobanRpcResponseError("Soroban RPC error: …", code=…)` when the server returns a JSON-RPC error payload alongside HTTP 429).
+- **Likely cause:** Public Stellar RPC endpoints (`soroban-testnet.stellar.org`, `soroban-mainnet.stellar.org`, `soroban-futurenet.stellar.org`) throttle bursty traffic or frequent polling.
+- **Fix / next step:** Back off and retry with exponential delay, batch key lookups within `STELLAR_RPC_MAX_KEYS` (capped at `MAX_LEDGER_KEYS = 100`), or point `STELLAR_NETWORK=custom` and `STELLAR_RPC_URL=http://127.0.0.1:8000` at a local `stellar-rpc` node.
+
+### 3. "Ledger entry not found" / not-yet-indexed entries
+
+- **Error / result to look for:** `get_ledger_entries(...)` returns an empty `entries` list (and `inspect_contract` / `inspect_ledger_entry` reports `found: false`), `get_transaction(...)` returns `status: "NOT_FOUND"`, or range queries (`get_ledgers` / `get_transactions` / `get_events`) raise `SorobanRpcResponseError` when requesting ledgers older than the node's retention window.
+- **Likely cause:** The contract, account, or transaction has not been confirmed/indexed yet, `STELLAR_NETWORK` (or the user's `PUT /stellar/api/network` selection) points to a different network (e.g. `testnet` vs `mainnet`), or the requested ledger fell outside `ledgerRetentionWindow`.
+- **Fix / next step:** Verify the active network via `network_status()` / `get_health()` (`oldestLedger`–`latestLedger`), wait a few seconds for ledger close if newly submitted, and verify the key was built with `ledger_key_for_contract`, `ledger_key_contract_code`, or `ledger_key_for_account`.
+
+### 4. Malformed or unsupported XDR
+
+- **Error / result to look for:** Outgoing invalid keys fail closed before any request with `SorobanRpcInvalidParamsError("Invalid ledger key: …")`. Incoming responses that cannot be decoded return `{"decoded": false, "error": "…"}` from `decode_ledger_key`, `decode_ledger_entry_data`, or `decode_scval_xdr` (internally catching `XdrDecodeError` messages such as `"Unsupported ContractExecutable type …"` or `"Unsupported …"`).
+- **Likely cause:** The base64 XDR is truncated or invalid, uses an entry/union type outside the supported `stellar-xdr` v22 subset (for example classic `ACCOUNT` entries), or raw XDR was clipped at `MAX_XDR_CHARS` (4096) with `clip_xdr=True` before decoding.
+- **Fix / next step:** Pass `clip_xdr=False` when raw XDR will be decoded by `stellar_xdr_decode.py`, validate outgoing keys with `validate_ledger_key_base64`, and treat `decoded: false` as an explicit unsupported/malformed signal rather than retrying.
+
 ## Known limitations / gaps (open contributor work)
 
 - A UI for browsing decoded contract data and ledger entries (tracked in #185).
