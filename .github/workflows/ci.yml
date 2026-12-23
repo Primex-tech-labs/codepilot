@@ -55,6 +55,9 @@ jobs:
         run: |
           pytest --cov=app --cov-report=term-missing
 
+      - name: Verify clean-database startup
+        run: python scripts/verify_setup.py
+
   docker:
     name: Build Docker image
     runs-on: ubuntu-latest
