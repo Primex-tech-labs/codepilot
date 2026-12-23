@@ -125,6 +125,14 @@ Bootstrap a fresh development database (creates all tables from the models):
 flask --app wsgi init-db
 ```
 
+Verify a clean-database startup offline (creates a temporary SQLite database,
+runs `flask --app wsgi init-db`, and checks `GET /health` returns `200`, matching
+CI):
+
+```bash
+python scripts/verify_setup.py
+```
+
 Schema changes are managed with **Flask-Migrate** (Alembic). Never hand-edit
 the database; generate a migration and commit it with your change:
 
